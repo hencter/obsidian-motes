@@ -148,12 +148,33 @@ export function parseLocalDateTime(date: string, time: string): Date {
   return new Date(y, mo - 1, d, h, mi, 0, 0);
 }
 
-/** 抽取 #tag（支持中文、嵌套如 #父/子） */
+/** 抽取 #tag（支持中文、嵌套如 #父/子）
+ *
+ * 匹配前先剥离容易产生"假标签"的语法（与 detectLink 的 stripped 做法一致）：
+ *   代码围栏/行内代码、图片、wikilink、Markdown 链接的 URL 部分、裸 URL。
+ * 这样 [[笔记#锚点]]、https://…#fragment、`#code` 都不会被误识别为标签；
+ * Markdown 链接只剥 URL 保留文字，[#标签](url) 这种写法仍能识别出标签。
+ */
 export function extractTags(text: string): string[] {
+  const stripped = text
+    // 代码块（多行围栏）
+    .replace(/```[\s\S]*?```/g, "")
+    .replace(/~~~[\s\S]*?~~~/g, "")
+    // 行内代码
+    .replace(/`[^`\n]*`/g, "")
+    // 图片语法（连 URL 一起剥掉）
+    .replace(/!\[[^\]]*\]\([^)]+\)/g, "")
+    .replace(/!\[\[[^\]]+\]\]/g, "")
+    // wikilink（[[笔记#锚点]] 里的 #锚点 不是标签）
+    .replace(/\[\[[^\]]+\]\]/g, "")
+    // Markdown 链接：剥掉 URL 部分（可能带 #fragment），保留链接文字
+    .replace(/\[([^\]]*)\]\([^)]+\)/g, "$1")
+    // 裸 URL（https://…#fragment 里的 #fragment 不是标签）
+    .replace(/https?:\/\/[^\s)]+/g, "");
   const re = /#([A-Za-z0-9_\u4e00-\u9fff][A-Za-z0-9_\u4e00-\u9fff/]*)/g;
   const set = new Set<string>();
   let m: RegExpExecArray | null;
-  while ((m = re.exec(text)) !== null) {
+  while ((m = re.exec(stripped)) !== null) {
     set.add(m[1]);
   }
   return [...set];

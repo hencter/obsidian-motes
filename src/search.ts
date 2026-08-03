@@ -222,7 +222,10 @@ export function highlightTerms(text: string, terms: string[]): string {
   const escapedTerms = sorted.map((x) => escapeRegExp(escapeHtml(x)));
   const pattern = escapedTerms.join("|");
   if (!pattern) return escapedText;
-  const re = new RegExp(`(${pattern})`, "gi");
+  // 排除 HTML 实体内部的匹配：escapeHtml 之后文本里有 &lt; &amp; &#39; 等实体，
+  //   若搜索词恰是 lt/amp/quot 这类实体名子串，直接替换会劈开实体产生破损标记。
+  //   断言内不含搜索词内容（pattern 已 escapeRegExp），断言本身无需再转义。
+  const re = new RegExp(`(?<!&[\\w#]*)(${pattern})(?!;)`, "gi");
   return escapedText.replace(re, '<mark class="motes-search-hit">$1</mark>');
 }
 

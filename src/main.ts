@@ -327,7 +327,7 @@ export default class MotesPlugin extends Plugin {
     // v1.1.15: 防重复打开 —— 连按两次 Ctrl+Shift+M 之前会挂两层 backdrop，
     //   第一次关只能关最上层，底下一层变成拦截所有点击的"幽灵蒙版"。
     const existing = activeDocument.querySelector(
-      ".Motes-modal-backdrop"
+      ".motes-modal-backdrop"
     );
     if (existing) {
       const ta0 = existing.querySelector<HTMLTextAreaElement>("textarea");

@@ -352,6 +352,8 @@ const zhCN: Dict = {
   "settings.repo.desc": "查看源码、反馈问题、提出建议，都在这里见",
   "settings.repo.btn": "打开仓库",
   "settings.version": "当前版本：v{ver}",
+  "settings.credits.upstream": "致谢原版 Memoria",
+  "settings.credits.upstream.desc": "本项目 Fork 自 i-iooi-i/obsidian-memoria，感谢原作者的基础贡献。点击查看原仓库。",
 
   // 通用
   "common.confirm": "确定",
@@ -903,7 +905,8 @@ const enUS: Dict = {
   "settings.repo.desc": "Source code, issues and feature requests — all here",
   "settings.repo.btn": "Open repo",
   "settings.version": "Current version: v{ver}",
-
+  "settings.credits.upstream": "Credits: Original Memoria",
+  "settings.credits.upstream.desc": "This project is forked from i-iooi-i/obsidian-memoria. Thankful for the original author's foundational work. Click to visit upstream.",
   // Common
   "common.confirm": "OK",
   "common.cancel": "Cancel",

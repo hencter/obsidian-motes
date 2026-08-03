@@ -98,7 +98,7 @@ export function renderImageGrid(
   if (images.length === 0) return;
 
   const grid = parent.createDiv({
-    cls: `Motes-img-grid Motes-img-grid-${Math.min(images.length, 9)}`,
+    cls: `motes-img-grid motes-img-grid-${Math.min(images.length, 9)}`,
   });
 
   // 最多显示 9 张，多余用 +N 蒙版
@@ -146,12 +146,12 @@ export function openLightbox(images: ImageRef[], startIndex: number): void {
   });
 
   const prevBtn = backdrop.createEl("button", {
-    cls: "motes-lightbox-nav Motes-lightbox-prev",
+    cls: "motes-lightbox-nav motes-lightbox-prev",
     text: "‹",
     attr: { "aria-label": t("lightbox.prev") },
   });
   const nextBtn = backdrop.createEl("button", {
-    cls: "motes-lightbox-nav Motes-lightbox-next",
+    cls: "motes-lightbox-nav motes-lightbox-next",
     text: "›",
     attr: { "aria-label": t("lightbox.next") },
   });

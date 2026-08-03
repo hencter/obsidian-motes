@@ -128,7 +128,9 @@ function renderMarkdown(memos: Memo[], filterDesc: string): string {
 }
 
 function escapeYaml(s: string): string {
-  return s.replace(/[":]/g, " ").replace(/\s+/g, " ").trim();
+  // 双引号包裹：filter 值含 # 时（如 "#工作"）会被 YAML 当注释截断；
+  // 内部双引号转义，冒号在引号内已无需处理
+  return `"${s.replace(/"/g, '\\"')}"`;
 }
 
 /** html 导出：自包含单 html，深浅自适应，排版精致（v2.0.1 重写）
@@ -535,8 +537,9 @@ body {
       parts.push('<article class="memo">');
       parts.push(`<div class="memo-time">${m.time}</div>`);
       // 剥掉 memo content 里的标签（因为下面会单独列）
+      // # 前必须是行首或空白，避免误吃 URL 锚点（a#b）和 C# 这类词
       const contentClean = m.content
-        .replace(/#[^\s#]+/g, "")
+        .replace(/(^|\s)#[^\s#]+/gm, "$1")
         .replace(/\s+$/gm, "")
         .trim();
       // 简易 md 渲染：换行 + 粗体 + 斜体 + 链接 + 行内代码
@@ -643,7 +646,9 @@ function renderInlineMd(text: string): string {
         buf.push(lines[i].replace(/^\s*>\s?/, ""));
         i++;
       }
-      out.push(`<blockquote>${renderInline(buf.join("<br>"))}</blockquote>`);
+      // 先逐行 renderInline 再用 <br> 拼接（与下方段落一致），
+      // 否则 <br> 会被 renderInline 里的 escapeHtml 转成字面 &lt;br&gt;
+      out.push(`<blockquote>${buf.map(renderInline).join("<br>")}</blockquote>`);
       continue;
     }
 

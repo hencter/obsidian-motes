@@ -18,9 +18,32 @@ export class MemoStore {
   private memos: Memo[] = [];
   private listeners: Array<() => void> = [];
   private loading = false;
+  private reloadAllPending = false;
   private reloadLocks = new Map<string, { running: boolean; pending: boolean }>();
+  // 按文件路径串行化"读-改-写"：同一文件的写任务排队执行，不同文件之间仍可并行
+  private writeQueues = new Map<string, Promise<void>>();
 
   constructor(private app: App, private settings: MotesSettings) {}
+
+  /**
+   * 写队列：把 task 排到 path 对应文件的写队列末尾。
+   * 快速连续的 addMemo/editMemo/deleteMemo 会串行执行各自的读-改-写，
+   * 避免两次 read 拿到相同旧内容后互相覆盖（数据静默丢失）。
+   * 注意：reloadFile 是读路径，不进写队列，也不会被写队列等待，二者不会死锁。
+   */
+  private enqueueWrite<T>(path: string, task: () => Promise<T>): Promise<T> {
+    const prev = this.writeQueues.get(path) ?? Promise.resolve();
+    const run = prev.then(() => task());
+    // 队列里保存吞掉错误的尾 promise，保证前一个任务失败不阻塞后续任务
+    this.writeQueues.set(
+      path,
+      run.then(
+        () => undefined,
+        () => undefined
+      )
+    );
+    return run;
+  }
 
   onChange(cb: () => void): () => void {
     this.listeners.push(cb);
@@ -42,21 +65,30 @@ export class MemoStore {
   }
 
   async reloadAll(): Promise<void> {
-    if (this.loading) return;
+    // 与 reloadFile 相同的 running/pending 机制：
+    // 并发调用不再丢弃，只标记 pending，本轮结束后再重跑一轮
+    // （否则 settings 改 folder 触发的 reload 在初始 reload 未完时会永远显示旧目录）
+    if (this.loading) {
+      this.reloadAllPending = true;
+      return;
+    }
     this.loading = true;
     try {
-      const files = this.collectFiles();
-      const parsed = await Promise.all(
-        files.map(async (f) => {
-          const raw = await this.app.vault.read(f);
-          return parseFile(f.path, raw);
-        })
-      );
-      const result: Memo[] = [];
-      for (const arr of parsed) result.push(...arr);
-      this.sortMemos(result);
-      this.memos = result;
-      this.emit();
+      do {
+        this.reloadAllPending = false;
+        const files = this.collectFiles();
+        const parsed = await Promise.all(
+          files.map(async (f) => {
+            const raw = await this.app.vault.read(f);
+            return parseFile(f.path, raw);
+          })
+        );
+        const result: Memo[] = [];
+        for (const arr of parsed) result.push(...arr);
+        this.sortMemos(result);
+        this.memos = result;
+        this.emit();
+      } while (this.reloadAllPending);
     } finally {
       this.loading = false;
     }
@@ -64,6 +96,12 @@ export class MemoStore {
 
   async reloadFile(file: TFile): Promise<void> {
     if (!this.isInFolder(file)) return;
+    // reloadAll 进行中会把 this.memos 整体覆盖，若在期间更新会被旧数据冲掉；
+    // 改为标记 pending，让 reloadAll 结束后再整体重跑一轮（数据以文件为准，不会丢）
+    if (this.loading) {
+      this.reloadAllPending = true;
+      return;
+    }
     const key = file.path;
     const existing = this.reloadLocks.get(key);
     if (existing && existing.running) {
@@ -155,14 +193,17 @@ export class MemoStore {
     content: string
   ): Promise<void> {
     const filePath = `${folder}/${dateStr}.md`;
-    const file = this.app.vault.getAbstractFileByPath(filePath) as TFile | null;
-    if (!file) {
-      await this.app.vault.create(filePath, renderMemo(timeStr, content) + "\n");
-    } else {
-      const raw = await this.app.vault.read(file);
-      const next = this.insertMemoIntoDay(raw, timeStr, content);
-      await this.app.vault.modify(file, next);
-    }
+    // 读-改-写走写队列：同一文件的连续提交会串行执行，避免互相覆盖
+    await this.enqueueWrite(filePath, async () => {
+      const file = this.app.vault.getAbstractFileByPath(filePath) as TFile | null;
+      if (!file) {
+        await this.app.vault.create(filePath, renderMemo(timeStr, content) + "\n");
+      } else {
+        const raw = await this.app.vault.read(file);
+        const next = this.insertMemoIntoDay(raw, timeStr, content);
+        await this.app.vault.modify(file, next);
+      }
+    });
     const f = this.app.vault.getAbstractFileByPath(filePath);
     if (f instanceof TFile) await this.reloadFile(f);
   }
@@ -177,27 +218,65 @@ export class MemoStore {
     const year = when.getFullYear().toString();
     const weekday = fmtWeekday(when);
     const filePath = `${folder}/${year}.md`;
-    const file = this.app.vault.getAbstractFileByPath(filePath) as TFile | null;
-    if (!file) {
-      const initial = `# ${year}\n\n## ${dateStr} ${weekday}\n\n${renderMemo(
-        timeStr,
-        content
-      )}\n\n`;
-      await this.app.vault.create(filePath, initial);
-    } else {
-      const raw = await this.app.vault.read(file);
-      const next = this.insertMemoIntoYear(
-        raw,
-        year,
-        dateStr,
-        weekday,
-        timeStr,
-        content
-      );
-      await this.app.vault.modify(file, next);
-    }
+    // 读-改-写走写队列：同一文件的连续提交会串行执行，避免互相覆盖
+    await this.enqueueWrite(filePath, async () => {
+      const file = this.app.vault.getAbstractFileByPath(filePath) as TFile | null;
+      if (!file) {
+        const initial = `# ${year}\n\n## ${dateStr} ${weekday}\n\n${renderMemo(
+          timeStr,
+          content
+        )}\n\n`;
+        await this.app.vault.create(filePath, initial);
+      } else {
+        const raw = await this.app.vault.read(file);
+        const next = this.insertMemoIntoYear(
+          raw,
+          year,
+          dateStr,
+          weekday,
+          timeStr,
+          content
+        );
+        await this.app.vault.modify(file, next);
+      }
+    });
     const f = this.app.vault.getAbstractFileByPath(filePath);
     if (f instanceof TFile) await this.reloadFile(f);
+  }
+
+  /**
+   * 校验 memo.range 是否仍然有效（行首匹配 "- HH:MM"）；
+   * 失效则重解析文件，按 date+time+content 找候选，取离原 range 最近的一条。
+   * 找不到候选时抛错，调用方不应继续按旧 range 改文件。
+   */
+  private locateMemoRange(
+    file: TFile,
+    raw: string,
+    lines: string[],
+    memo: Memo
+  ): [number, number] {
+    const [s0, e0] = memo.range;
+    const memoHeadRe = new RegExp(`^-\\s+${memo.time}(?:\\s|$)`);
+    const headOk = s0 >= 0 && s0 < lines.length && memoHeadRe.test(lines[s0]);
+    if (headOk) return [s0, e0];
+
+    const fresh = parseFile(file.path, raw);
+    const candidates = fresh.filter(
+      (m) =>
+        m.date === memo.date &&
+        m.time === memo.time &&
+        m.content === memo.content
+    );
+    if (candidates.length === 0) {
+      throw new Error(t("error.fileChanged"));
+    }
+    candidates.sort((a, b) => {
+      const da = Math.abs(a.range[0] - s0);
+      const db = Math.abs(b.range[0] - s0);
+      if (da !== db) return da - db;
+      return a.range[0] - b.range[0];
+    });
+    return candidates[0].range;
   }
 
   /** 编辑一条 memo（在原文件中原地修改） */
@@ -206,38 +285,15 @@ export class MemoStore {
     if (!newContent) return;
     const file = this.app.vault.getAbstractFileByPath(memo.file) as TFile | null;
     if (!file) return;
-    const raw = await this.app.vault.read(file);
-    const lines = raw.split(/\r?\n/);
-
-    const [s0, e0] = memo.range;
-    const memoHeadRe = new RegExp(`^-\\s+${memo.time}(?:\\s|$)`);
-    let s = s0;
-    let e = e0;
-    const headOk = s0 >= 0 && s0 < lines.length && memoHeadRe.test(lines[s0]);
-
-    if (!headOk) {
-      const fresh = parseFile(file.path, raw);
-      const candidates = fresh.filter(
-        (m) =>
-          m.date === memo.date &&
-          m.time === memo.time &&
-          m.content === memo.content
-      );
-      if (candidates.length === 0) {
-        throw new Error(t("error.fileChanged"));
-      }
-      candidates.sort((a, b) => {
-        const da = Math.abs(a.range[0] - s0);
-        const db = Math.abs(b.range[0] - s0);
-        if (da !== db) return da - db;
-        return a.range[0] - b.range[0];
-      });
-      [s, e] = candidates[0].range;
-    }
-
-    const rendered = renderMemo(memo.time, newContent).split("\n");
-    lines.splice(s, e - s + 1, ...rendered);
-    await this.app.vault.modify(file, lines.join("\n"));
+    // 读-改-写走写队列：快速连续编辑/勾选任务时串行执行，避免后写覆盖先写
+    await this.enqueueWrite(file.path, async () => {
+      const raw = await this.app.vault.read(file);
+      const lines = raw.split(/\r?\n/);
+      const [s, e] = this.locateMemoRange(file, raw, lines, memo);
+      const rendered = renderMemo(memo.time, newContent).split("\n");
+      lines.splice(s, e - s + 1, ...rendered);
+      await this.app.vault.modify(file, lines.join("\n"));
+    });
     await this.reloadFile(file);
   }
 
@@ -264,53 +320,40 @@ export class MemoStore {
       return;
     }
 
-    const oldRaw = await this.app.vault.read(file);
-    const oldLines = oldRaw.split(/\r?\n/);
+    // 第一阶段：从原文件删除该 memo（读-改-写走原文件的写队列）
+    let cleaned: string[] = [];
+    await this.enqueueWrite(file.path, async () => {
+      const oldRaw = await this.app.vault.read(file);
+      const oldLines = oldRaw.split(/\r?\n/);
 
-    const [s0, e0] = memo.range;
-    const memoHeadRe = new RegExp(`^-\\s+${memo.time}(?:\\s|$)`);
-    let s = s0;
-    let e = e0;
-    if (!(s0 >= 0 && s0 < oldLines.length && memoHeadRe.test(oldLines[s0]))) {
-      const fresh = parseFile(file.path, oldRaw);
-      const candidates = fresh.filter(
-        (m) =>
-          m.date === memo.date &&
-          m.time === memo.time &&
-          m.content === memo.content
-      );
-      if (candidates.length === 0) {
-        throw new Error(t("error.fileChanged"));
+      const [s, e] = this.locateMemoRange(file, oldRaw, oldLines, memo);
+
+      oldLines.splice(s, e - s + 1);
+
+      // v3.x: 年模式下删除 memo 后清理悬空的日期标题（与 deleteMemo 对齐）
+      if (this.settings.storageMode === "yearly") {
+        this.removeOrphanDateHeaders(oldLines);
       }
-      candidates.sort((a, b) => {
-        const da = Math.abs(a.range[0] - s0);
-        const db = Math.abs(b.range[0] - s0);
-        if (da !== db) return da - db;
-        return a.range[0] - b.range[0];
-      });
-      [s, e] = candidates[0].range;
-    }
 
-    oldLines.splice(s, e - s + 1);
-
-    const cleaned: string[] = [];
-    let blank = 0;
-    for (const ln of oldLines) {
-      if (ln.trim() === "") {
-        blank++;
-        if (blank <= 2) cleaned.push(ln);
+      let blank = 0;
+      for (const ln of oldLines) {
+        if (ln.trim() === "") {
+          blank++;
+          if (blank <= 2) cleaned.push(ln);
+        } else {
+          blank = 0;
+          cleaned.push(ln);
+        }
+      }
+      // 删除后文件为空（只剩空行）则直接删文件
+      if (cleaned.every((ln) => ln.trim() === "")) {
+        await this.app.fileManager.trashFile(file);
       } else {
-        blank = 0;
-        cleaned.push(ln);
+        await this.app.vault.modify(file, cleaned.join("\n"));
       }
-    }
-    // 删除后文件为空（只剩空行）则直接删文件
-    if (cleaned.every((ln) => ln.trim() === "")) {
-      await this.app.fileManager.trashFile(file);
-    } else {
-      await this.app.vault.modify(file, cleaned.join("\n"));
-    }
+    });
 
+    // 第二阶段：插入到目标文件（写队列在 insertIntoTarget* 内按目标文件排队）
     const folder = normalizePath(this.settings.folder);
     await this.ensureFolder(folder);
 
@@ -336,19 +379,24 @@ export class MemoStore {
   ): Promise<void> {
     const sameFile = newFilePath === oldFile.path;
     if (sameFile && !cleaned.every((ln) => ln.trim() === "")) {
-      const refreshed = await this.app.vault.read(oldFile);
-      const next = this.insertMemoIntoDay(refreshed, newTime, content);
-      await this.app.vault.modify(oldFile, next);
+      // 同文件：第一阶段（删除）的写任务已结束，这里再排一次队即可安全读-改-写
+      await this.enqueueWrite(oldFile.path, async () => {
+        const refreshed = await this.app.vault.read(oldFile);
+        const next = this.insertMemoIntoDay(refreshed, newTime, content);
+        await this.app.vault.modify(oldFile, next);
+      });
       await this.reloadFile(oldFile);
     } else {
-      const target = this.app.vault.getAbstractFileByPath(newFilePath) as TFile | null;
-      if (!target) {
-        await this.app.vault.create(newFilePath, renderMemo(newTime, content) + "\n");
-      } else {
-        const targetRaw = await this.app.vault.read(target);
-        const next = this.insertMemoIntoDay(targetRaw, newTime, content);
-        await this.app.vault.modify(target, next);
-      }
+      await this.enqueueWrite(newFilePath, async () => {
+        const target = this.app.vault.getAbstractFileByPath(newFilePath) as TFile | null;
+        if (!target) {
+          await this.app.vault.create(newFilePath, renderMemo(newTime, content) + "\n");
+        } else {
+          const targetRaw = await this.app.vault.read(target);
+          const next = this.insertMemoIntoDay(targetRaw, newTime, content);
+          await this.app.vault.modify(target, next);
+        }
+      });
       if (oldFile.path !== newFilePath || !sameFile) {
         if (!cleaned.every((ln) => ln.trim() === "")) {
           await this.reloadFile(oldFile);
@@ -371,20 +419,25 @@ export class MemoStore {
   ): Promise<void> {
     const sameFile = newFilePath === oldFile.path;
     if (sameFile && !cleaned.every((ln) => ln.trim() === "")) {
-      const refreshed = await this.app.vault.read(oldFile);
-      const next = this.insertMemoIntoYear(refreshed, newYear, newDate, newWeekday, newTime, content);
-      await this.app.vault.modify(oldFile, next);
+      // 同文件：第一阶段（删除）的写任务已结束，这里再排一次队即可安全读-改-写
+      await this.enqueueWrite(oldFile.path, async () => {
+        const refreshed = await this.app.vault.read(oldFile);
+        const next = this.insertMemoIntoYear(refreshed, newYear, newDate, newWeekday, newTime, content);
+        await this.app.vault.modify(oldFile, next);
+      });
       await this.reloadFile(oldFile);
     } else {
-      const target = this.app.vault.getAbstractFileByPath(newFilePath) as TFile | null;
-      if (!target) {
-        const initial = `# ${newYear}\n\n## ${newDate} ${newWeekday}\n\n${renderMemo(newTime, content)}\n\n`;
-        await this.app.vault.create(newFilePath, initial);
-      } else {
-        const targetRaw = await this.app.vault.read(target);
-        const next = this.insertMemoIntoYear(targetRaw, newYear, newDate, newWeekday, newTime, content);
-        await this.app.vault.modify(target, next);
-      }
+      await this.enqueueWrite(newFilePath, async () => {
+        const target = this.app.vault.getAbstractFileByPath(newFilePath) as TFile | null;
+        if (!target) {
+          const initial = `# ${newYear}\n\n## ${newDate} ${newWeekday}\n\n${renderMemo(newTime, content)}\n\n`;
+          await this.app.vault.create(newFilePath, initial);
+        } else {
+          const targetRaw = await this.app.vault.read(target);
+          const next = this.insertMemoIntoYear(targetRaw, newYear, newDate, newWeekday, newTime, content);
+          await this.app.vault.modify(target, next);
+        }
+      });
       if (oldFile.path !== newFilePath || !sameFile) {
         if (!cleaned.every((ln) => ln.trim() === "")) {
           await this.reloadFile(oldFile);
@@ -408,39 +461,43 @@ export class MemoStore {
       }
     }
 
-    const raw = await this.app.vault.read(file);
-    const lines = raw.split(/\r?\n/);
-    const [s, e] = memo.range;
-    lines.splice(s, e - s + 1);
-
+    // 读-改-写走写队列；range 校验 + 重解析 fallback 由 locateMemoRange 负责，
+    // 文件被外部修改后 range 失效时抛错而不是盲删错行
     const isYearly = this.settings.storageMode === "yearly";
-    if (isYearly) {
-      this.removeOrphanDateHeaders(lines);
-    }
+    await this.enqueueWrite(file.path, async () => {
+      const raw = await this.app.vault.read(file);
+      const lines = raw.split(/\r?\n/);
+      const [s, e] = this.locateMemoRange(file, raw, lines, memo);
+      lines.splice(s, e - s + 1);
 
-    const cleaned: string[] = [];
-    let blank = 0;
-    for (const ln of lines) {
-      if (ln.trim() === "") {
-        blank++;
-        if (blank <= (isYearly ? 2 : 1)) cleaned.push(ln);
-      } else {
-        blank = 0;
-        cleaned.push(ln);
+      if (isYearly) {
+        this.removeOrphanDateHeaders(lines);
       }
-    }
-    while (cleaned.length && cleaned[cleaned.length - 1].trim() === "") {
-      cleaned.pop();
-    }
-    while (cleaned.length && cleaned[0].trim() === "") {
-      cleaned.shift();
-    }
 
-    if (cleaned.length === 0) {
-      await this.app.fileManager.trashFile(file);
-    } else {
-      await this.app.vault.modify(file, cleaned.join("\n"));
-    }
+      const cleaned: string[] = [];
+      let blank = 0;
+      for (const ln of lines) {
+        if (ln.trim() === "") {
+          blank++;
+          if (blank <= (isYearly ? 2 : 1)) cleaned.push(ln);
+        } else {
+          blank = 0;
+          cleaned.push(ln);
+        }
+      }
+      while (cleaned.length && cleaned[cleaned.length - 1].trim() === "") {
+        cleaned.pop();
+      }
+      while (cleaned.length && cleaned[0].trim() === "") {
+        cleaned.shift();
+      }
+
+      if (cleaned.length === 0) {
+        await this.app.fileManager.trashFile(file);
+      } else {
+        await this.app.vault.modify(file, cleaned.join("\n"));
+      }
+    });
     await this.reloadFile(file);
   }
 
@@ -536,7 +593,8 @@ export class MemoStore {
    */
   private removeOrphanDateHeaders(lines: string[]): void {
     const dateRe = /^##\s+\d{4}-\d{2}-\d{2}(?:\s+.+)?$/;
-    const memoRe = /^- \d{2}:\d{2}/;
+    // 与解析器 memoStartRe 的 ^-\s+ 对齐：允许多个空白，否则缩进/多空格的 memo 会被漏判
+    const memoRe = /^-\s+\d{2}:\d{2}/;
     const nextBlockRe = /^#{1,2}\s+/;
 
     // 从后往前扫，遇到日期标题就检查它到下一个 header 之间有没有 memo

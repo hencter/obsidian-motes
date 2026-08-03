@@ -19,6 +19,7 @@ import { pickQuip } from "./buddy/quips";
 
 export class MotesSidebarView extends ItemView {
   private unsubscribe: (() => void) | null = null;
+  private unsubscribeFilter: (() => void) | null = null;
   private overviewMode: "heatmap" | "calendar" | "buddy" = "heatmap";
   private overviewModeOverridden = false;
   private tagsExpanded = false;
@@ -44,12 +45,13 @@ export class MotesSidebarView extends ItemView {
   async onOpen(): Promise<void> {
     this.contentEl.addClass("motes-sidebar-view");
     this.unsubscribe = this.store.onChange(() => this.render());
-    onFilterChange(() => this.render());
+    this.unsubscribeFilter = onFilterChange(() => this.render());
     this.render();
   }
 
   async onClose(): Promise<void> {
     if (this.unsubscribe) this.unsubscribe();
+    if (this.unsubscribeFilter) this.unsubscribeFilter();
   }
 
   private render(): void {
@@ -312,13 +314,16 @@ export class MotesSidebarView extends ItemView {
       box.createDiv({ cls: "motes-modal-title", text: title });
       const input = box.createEl("input", { cls: "motes-buddy-egg-input", attr: { type: "text", maxlength: "20", value: defaultValue } });
       const btns = box.createDiv({ cls: "motes-modal-btns" });
-      btns.createEl("button", { text: t("buddy.rename.cancel") }).addEventListener("click", () => { backdrop.remove(); resolve(null); });
-      btns.createEl("button", { text: t("buddy.rename.save"), cls: "mod-cta" }).addEventListener("click", () => { backdrop.remove(); resolve(input.value); });
-      backdrop.addEventListener("mousedown", (e) => { if (e.target === backdrop) { backdrop.remove(); resolve(null); } });
-      activeDocument.addEventListener("keydown", (e) => {
-        if (e.key === "Escape") { backdrop.remove(); resolve(null); }
-        if (e.key === "Enter") { backdrop.remove(); resolve(input.value); }
-      }, { once: true });
+      // 每条 resolve 路径都要摘掉全局 keydown，避免监听器泄漏
+      const onKey = (e: KeyboardEvent) => {
+        if (e.key === "Escape") { cleanup(); backdrop.remove(); resolve(null); }
+        if (e.key === "Enter") { cleanup(); backdrop.remove(); resolve(input.value); }
+      };
+      const cleanup = () => activeDocument.removeEventListener("keydown", onKey, true);
+      btns.createEl("button", { text: t("buddy.rename.cancel") }).addEventListener("click", () => { cleanup(); backdrop.remove(); resolve(null); });
+      btns.createEl("button", { text: t("buddy.rename.save"), cls: "mod-cta" }).addEventListener("click", () => { cleanup(); backdrop.remove(); resolve(input.value); });
+      backdrop.addEventListener("mousedown", (e) => { if (e.target === backdrop) { cleanup(); backdrop.remove(); resolve(null); } });
+      activeDocument.addEventListener("keydown", onKey, true);
       window.setTimeout(() => { input.focus(); input.select(); }, 50);
     });
   }
@@ -333,7 +338,8 @@ export class MotesSidebarView extends ItemView {
         if (!node.has(key)) node.set(key, new Map<string, unknown>());
         node = node.get(key) as Map<string, unknown>;
       }
-      (node as unknown as Record<string, number>)._count = count;
+      // _count 存为 Map 条目（渲染侧用 map.get("_count") 读取；迭代时靠 key === "_count" 跳过）
+      node.set("_count", count);
     }
     return root;
   }

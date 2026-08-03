@@ -27,13 +27,14 @@ export class TagSuggest {
     this.target.element.addEventListener("input", this.handleInput);
     this.target.element.addEventListener("keydown", this.handleKeydown, true);
     this.target.element.addEventListener("blur", this.handleBlur);
-    this.target.element.addEventListener("scroll", () => this.close());
+    this.target.element.addEventListener("scroll", this.handleScroll);
   }
 
   destroy(): void {
     this.target.element.removeEventListener("input", this.handleInput);
     this.target.element.removeEventListener("keydown", this.handleKeydown, true);
     this.target.element.removeEventListener("blur", this.handleBlur);
+    this.target.element.removeEventListener("scroll", this.handleScroll);
     this.close();
   }
 
@@ -67,6 +68,11 @@ export class TagSuggest {
   private handleBlur = (): void => {
     // 延迟，给 mousedown 一个机会触发选择
     window.setTimeout(() => this.close(), 150);
+  };
+
+  // 存成属性以便 destroy 时移除（匿名函数会泄漏监听器）
+  private handleScroll = (): void => {
+    this.close();
   };
 
   private handleKeydown = (e: KeyboardEvent): void => {
@@ -208,7 +214,7 @@ export class TagSuggest {
 
   private refreshActive(): void {
     if (!this.dropdown) return;
-    const items = this.dropdown.querySelectorAll(".Motes-tag-suggest-item");
+    const items = this.dropdown.querySelectorAll(".motes-tag-suggest-item");
     items.forEach((el, i) => {
       el.toggleClass("active", i === this.active);
     });

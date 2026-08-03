@@ -146,6 +146,11 @@ export class MotesSettingTab extends PluginSettingTab {
             action: () => window.open("https://github.com/hencter/obsidian-Motes", "_blank"),
           },
           {
+            name: t("settings.credits.upstream"),
+            desc: t("settings.credits.upstream.desc"),
+            action: () => window.open("https://github.com/i-iooi-i/obsidian-memoria", "_blank"),
+          },
+          {
             name: t("settings.version", { ver: this.plugin.manifest.version }),
             desc: "## yyyy-MM-dd + - HH:MM",
           },

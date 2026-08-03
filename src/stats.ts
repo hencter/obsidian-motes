@@ -265,7 +265,9 @@ export class StatsView extends ItemView {
       ].sort();
       if (years.length === 0) return;
       const idx = years.indexOf(displayYear);
-      const safeIdx = idx < 0 ? 0 : idx;
+      // 当前年无笔记时 idx=-1：落到列表末尾（最旧年），
+      // 这样点"下一年"会回到 years[0]（最新年），不会跳过它
+      const safeIdx = idx < 0 ? years.length - 1 : idx;
       const nextIdx = (safeIdx + delta + years.length) % years.length;
       displayYear = years[nextIdx];
       render(displayYear);

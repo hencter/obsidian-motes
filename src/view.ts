@@ -88,6 +88,9 @@ export class MotesView extends ItemView implements HoverParent {
   private childComponent = new Component();
   private pageLimit: number;
   private tagSuggest: TagSuggest | null = null;
+  /** v2.4.8: 提交并发守卫 —— 快速双击发送/按住 Enter 会并发进入 submitMemo，
+   *  store 层 read-modify-write 互相覆盖导致丢数据 */
+  private submitting = false;
 
   /** v2.1.0-iter10: "刚孵化"标记 —— 仅在下一次 renderBuddy 时给卡片加
    *  .is-just-hatched class 播放破壳动画，播完立即清除，
@@ -667,14 +670,46 @@ export class MotesView extends ItemView implements HoverParent {
       this.inputEl.setCssStyles({ display: "none" });
       this.inputEl.setAttr("aria-hidden", "true");
       this.inputEl.setAttr("tabindex", "-1");
-      void this.setupNativeEditor(inputCard);
-      this.tagSuggest = new TagSuggest(this.createTextareaSuggestTarget(), () => this.store.getAll().flatMap((memo) => memo.tags));
+      // v2.4.8: void 调用补 catch —— 初始化失败时 textarea 已被隐藏，
+      //   必须恢复可见，否则用户没有任何输入框可用
+      void this.setupNativeEditor(inputCard).catch((err) => {
+        console.error("[Motes] Failed to setup native editor:", err);
+        new Notice("Motes: 编辑器初始化失败，已回退到基础输入框");
+        this.inputEl.setCssStyles({ display: "" });
+        this.inputEl.removeAttribute("aria-hidden");
+        this.inputEl.removeAttribute("tabindex");
+      });
+      // v2.4.8: 不再创建 TagSuggest —— 它的 target 是已被隐藏的 inputEl，
+      //   真实输入发生在 CM 编辑器里，创建了也永远不会触发
     } else {
       this.editorHostEl.addClass("motes-editor-host-hidden");
       this.inputEl.addEventListener("input", () => {
         if (!this.editingMemo) this.saveDraft(this.inputEl.value);
         this.syncInputCardContentState();
         this.autoResizeInput();
+      });
+      // v2.4.8: 接上 textarea 模式的快捷键处理器（此前全部零调用、未接线）：
+      //   选中包裹（** == * ~~ `）→ 列表 Tab/Shift+Tab 缩进 → 列表 Enter 智能续行，
+      //   返回 true 表示已处理，preventDefault 阻止默认行为。
+      //   与 192 行的发送快捷键（contentEl capture 阶段，先触发）和
+      //   496 行的 vim 处理器（textarea 聚焦时直接 return）均无冲突。
+      this.inputEl.addEventListener("keydown", (e) => {
+        if (this.wrapHandler.handleKey(e, this.inputEl)) {
+          e.preventDefault();
+          return;
+        }
+        if (e.key === "Tab" && this.handleListIndent(e.shiftKey)) {
+          e.preventDefault();
+          return;
+        }
+        if (
+          e.key === "Enter" &&
+          !e.shiftKey && !e.ctrlKey && !e.metaKey &&
+          !e.isComposing &&
+          this.handleListContinuation()
+        ) {
+          e.preventDefault();
+        }
       });
       this.tagSuggest = new TagSuggest(this.createTextareaSuggestTarget(), () => this.store.getAll().flatMap((memo) => memo.tags));
       const draft = this.loadDraft();
@@ -706,8 +741,11 @@ export class MotesView extends ItemView implements HoverParent {
     ulBtn.addEventListener("click", () => {
       if (this.settings.editorMode === "tiptap") {
         this.tiptapEditor?.chain().focus().toggleBulletList().run();
-      } else {
+      } else if (this.editorLeaf?.view instanceof MarkdownView) {
         this.insertAtCursor("- ");
+      } else {
+        // v2.4.8: textarea 模式走专用函数（有选区时按行加前缀，不再吞掉选中文本）
+        this.insertListAtCursor("- ");
       }
     });
 
@@ -719,8 +757,11 @@ export class MotesView extends ItemView implements HoverParent {
     olBtn.addEventListener("click", () => {
       if (this.settings.editorMode === "tiptap") {
         this.tiptapEditor?.chain().focus().toggleOrderedList().run();
-      } else {
+      } else if (this.editorLeaf?.view instanceof MarkdownView) {
         this.insertAtCursor("1. ");
+      } else {
+        // v2.4.8: textarea 模式走专用函数（自动递增序号 + 选区按行加序号）
+        this.insertOrderedListAtCursor();
       }
     });
 
@@ -729,7 +770,14 @@ export class MotesView extends ItemView implements HoverParent {
       attr: { "aria-label": t("toolbar.insertTask") },
     });
     setIcon(taskBtn, "square-check");
-    taskBtn.addEventListener("click", () => this.insertAtCursor("- [ ] "));
+    taskBtn.addEventListener("click", () => {
+      // v2.4.8: textarea 模式走专用函数（与 ul 按钮同策略），tiptap/native 维持原行为
+      if (this.settings.editorMode === "tiptap" || this.editorLeaf?.view instanceof MarkdownView) {
+        this.insertAtCursor("- [ ] ");
+      } else {
+        this.insertListAtCursor("- [ ] ");
+      }
+    });
 
     const addTableBtn = toolLeft.createEl("button", {
       cls: "motes-tool-btn",
@@ -776,7 +824,7 @@ export class MotesView extends ItemView implements HoverParent {
       editable: true,
       injectCSS: true,
       onUpdate: ({ editor }) => {
-        const md = editor.getMarkdown();
+        const md = this.unescapeBrackets(editor.getMarkdown());
         this.inputEl.value = md;
         if (!this.editingMemo) this.saveDraft(md);
         this.syncInputCardContentState();
@@ -784,7 +832,7 @@ export class MotesView extends ItemView implements HoverParent {
         if (editor.isEmpty) this.refreshTiptapPlaceholder();
       },
       onBlur: () => {
-        if (!this.editingMemo) this.saveDraft(this.tiptapEditor?.getMarkdown() ?? "");
+        if (!this.editingMemo) this.saveDraft(this.unescapeBrackets(this.tiptapEditor?.getMarkdown() ?? ""));
       },
     });
     const draft = this.loadDraft();
@@ -807,6 +855,9 @@ export class MotesView extends ItemView implements HoverParent {
     // @ts-expect-error Obsidian does not expose the constructor in its public typings.
     this.editorLeaf = new WorkspaceLeaf(this.app);
     await this.editorLeaf.openFile(file, { state: { mode: "source", source: false } });
+    // v2.4.8: await 期间视图可能已关闭（onClose 会 detach 并置空 editorLeaf），
+    //   挂载前检查视图状态（参照 setupInlineNativeEditor 的守卫写法）
+    if (!this.editorLeaf || !this.editorHostEl.isConnected) return;
     if (!(this.editorLeaf.view instanceof MarkdownView)) return;
     this.editorHostEl.replaceChildren(this.editorLeaf.view.containerEl);
     const draft = this.loadDraft();
@@ -900,7 +951,14 @@ export class MotesView extends ItemView implements HoverParent {
     }
     const start = this.inputEl.selectionStart ?? this.inputEl.value.length;
     const end = this.inputEl.selectionEnd ?? this.inputEl.value.length;
-    replaceTextareaRange(this.inputEl, start, end, text);
+    // v2.4.8: 落实上方 v2.0.13 注释承诺的行为 —— 有选区时保留选中文本，
+    //   把 text 插到选区文本前面（之前直接 replace 会把选中文本删掉）
+    if (start !== end) {
+      const selected = this.inputEl.value.slice(start, end);
+      replaceTextareaRange(this.inputEl, start, end, text + selected);
+    } else {
+      replaceTextareaRange(this.inputEl, start, end, text);
+    }
     this.syncLegacyEditorFromTextarea();
   }
 
@@ -1384,6 +1442,8 @@ export class MotesView extends ItemView implements HoverParent {
     inp.type = "file";
     inp.accept = "image/*";
     inp.multiple = true;
+    // v2.4.8: 隐藏 input —— file picker 不需要可见元素
+    inp.setCssStyles({ display: "none" });
     inp.addEventListener("change", () => {
       void (async () => {
       const files = Array.from(inp.files ?? []);
@@ -1393,6 +1453,10 @@ export class MotesView extends ItemView implements HoverParent {
       });
       inp.remove();
     });
+    // v2.4.8: 取消选图时 change 不触发，input 会永久泄漏在 body 上 ——
+    //   监听 cancel 事件移除，并用 register 兜底（视图关闭时清理）
+    inp.addEventListener("cancel", () => inp.remove());
+    this.register(() => inp.remove());
     inp.click();
   }
 
@@ -1449,8 +1513,15 @@ export class MotesView extends ItemView implements HoverParent {
 
 
   private async submitMemo(): Promise<void> {
+    // v2.4.8: 并发守卫 —— 快速双击发送/按住 Enter 会并发提交，
+    //   store 层 read-modify-write 互相覆盖导致丢数据
+    if (this.submitting) return;
     const text = this.getEditorValue().trim();
     if (!text) return;
+    this.submitting = true;
+    // v2.4.8: 记录是否编辑路径 —— 下面 exitEditMode() 会把 editingMemo 置空并恢复
+    //   暂存草稿，清空输入/清草稿逻辑只对新建路径生效，否则刚恢复的草稿会被误删
+    const wasEditing = this.editingMemo !== null;
     try {
       if (this.editingMemo) {
         const dtStr = this.editDateTimeEl?.value ?? "";
@@ -1475,7 +1546,7 @@ export class MotesView extends ItemView implements HoverParent {
         await this.store.addMemo(finalText);
         new Notice(t("notice.saved"));
       }
-      if (this.settings.clearAfterSave) {
+      if (!wasEditing && this.settings.clearAfterSave) {
         this.setEditorValue("");
         this.inputEl.value = "";
         this.clearDraft();
@@ -1495,6 +1566,8 @@ export class MotesView extends ItemView implements HoverParent {
     } catch (e) {
       console.error(e);
       new Notice(t("notice.saveFailed", { msg: (e as Error).message }));
+    } finally {
+      this.submitting = false;
     }
   }
 
@@ -1537,9 +1610,18 @@ export class MotesView extends ItemView implements HoverParent {
   }
 
   private getEditorValue(): string {
-    if (this.settings.editorMode === "tiptap") return this.tiptapEditor?.getMarkdown() ?? "";
+    if (this.settings.editorMode === "tiptap") {
+      return this.unescapeBrackets(this.tiptapEditor?.getMarkdown() ?? "");
+    }
     if (this.editorLeaf?.view instanceof MarkdownView) return this.editorLeaf.view.editor.getValue();
     return this.inputEl?.value ?? "";
+  }
+
+  /** @tiptap/markdown 序列化时会把 `[` `]` 转义成 `\[` `\]`（escapeMarkdownSyntax）。
+   *   方括号在笔记里大多是普通文本（如 [锦鲤]），转义会污染存盘的 md 源文件，
+   *   且换到 native/textarea 模式编辑时会看到反斜杠。这里统一还原。 */
+  private unescapeBrackets(md: string): string {
+    return md.replace(/\\([[\]])/g, "$1");
   }
 
   private focusActiveEditor(toEnd = false): void {
@@ -1776,7 +1858,11 @@ export class MotesView extends ItemView implements HoverParent {
    *  v1.6.0: 同步把 memo 的时间填入 datetime-local 输入框，允许编辑时一并修改
    */
   private enterEditMode(memo: Memo): void {
+    // v2.4.8: 若另一张卡片正在内联编辑，销毁后要立即重渲染，
+    //   否则那张卡片保持编辑外观但编辑器已销毁（僵尸卡片）
+    const hadInline = this.inlineEditingMemo !== null;
     this.destroyInlineEditor();
+    if (hadInline) this.renderAll();
     this.editingMemo = memo;
     this.setEditorValue(memo.content);
     if (this.editDateTimeEl) this.editDateTimeEl.value = `${memo.date}T${memo.time}`;
@@ -1832,17 +1918,19 @@ export class MotesView extends ItemView implements HoverParent {
   private async saveInlineMemo(): Promise<void> {
     const memo = this.inlineEditingMemo;
     if (!memo) return;
-    const content = (this.inlineEditor?.getMarkdown() ?? this.getInlineNativeEditor()?.getValue() ?? "").trim();
+    const content = (this.inlineEditor ? this.unescapeBrackets(this.inlineEditor.getMarkdown()) : this.getInlineNativeEditor()?.getValue() ?? "").trim();
     if (!content) return;
     const dateTime = this.inlineDateTimeEl?.value ?? "";
+    // v2.4.8: 时间校验放在 destroyInlineEditor 之前 —— 校验失败直接 return 时
+    //   编辑器还在，不会留下"编辑器已销毁但卡片未重渲染"的僵尸卡片
+    if (dateTime && dateTime !== `${memo.date}T${memo.time}` && isNaN(new Date(dateTime).getTime())) {
+      new Notice(t("notice.invalidTime"));
+      return;
+    }
     this.destroyInlineEditor();
     try {
       if (dateTime && dateTime !== `${memo.date}T${memo.time}`) {
         const updatedAt = new Date(dateTime);
-        if (isNaN(updatedAt.getTime())) {
-          new Notice(t("notice.invalidTime"));
-          return;
-        }
         await this.store.editMemoDateTime(memo, updatedAt, content);
         new Notice(t("notice.updatedWithTime"));
       } else {
@@ -3121,8 +3209,23 @@ export class MotesView extends ItemView implements HoverParent {
     oldEmpty?.remove();
 
     // 取新切片；只考虑"非置顶"部分（置顶已经一次性渲染在顶上）
-    const slice = allMemos.slice(prevLimit, newLimit).filter((m) => !m.isPinned);
-    if (slice.length === 0) return;
+    const rawSlice = allMemos.slice(prevLimit, newLimit);
+    // v2.4.8: 切片里混有置顶 memo 时（preset=pinned 且置顶数超过 pageLimit），
+    //   增量追加无法处理置顶分组，直接全量重建（与上方 waterfall 分支同策略）
+    if (rawSlice.some((m) => m.isPinned)) {
+      this.renderList();
+      return;
+    }
+    const slice = rawSlice;
+    if (slice.length === 0) {
+      // v2.4.8: 空切片也要重建 load-more 提示（已在上方移除），
+      //   否则"加载更多"按钮永久消失、后续分页失效
+      if (this.pageLimit < allMemos.length) {
+        const more = this.listEl.createDiv({ cls: "motes-load-more" });
+        more.setText(t("list.loadMore", { n: allMemos.length - this.pageLimit }));
+      }
+      return;
+    }
 
     // 按日期分组
     const groups = new Map<string, Memo[]>();
@@ -3358,10 +3461,18 @@ export class MotesView extends ItemView implements HoverParent {
           memo.file,
           this.childComponent
         ).then(() => {
-          // Rendered nodes are cached in an Obsidian-created detached container.
-          const cache = body.createDiv();
+          // Rendered nodes are cached in a detached container.
+          // 必须用 detached 容器：若挂在 body 上，缓存副本会被一同显示，
+          // 导致卡片内容渲染两遍（缓存未命中的首次渲染必现）。
+          const cache = createDiv();
           for (const child of Array.from(body.childNodes)) {
             cache.appendChild(child.cloneNode(true));
+          }
+          // v2.4.8: 克隆进缓存前摘除搜索高亮 —— highlightSearchTerms 在下方同步执行，
+          //   本 .then() 微任务运行时 body 里已插入 <mark>，而 cacheKey 不含搜索词，
+          //   不摘除的话旧高亮会随缓存复现到无搜索的场景
+          for (const mark of Array.from(cache.querySelectorAll("mark.motes-search-hit"))) {
+            mark.replaceWith(...Array.from(mark.childNodes));
           }
           this.mdCache.set(cacheKey, cache);
           if (this.mdCache.size > MotesView.MD_CACHE_MAX) {
@@ -3416,7 +3527,9 @@ export class MotesView extends ItemView implements HoverParent {
     //   改到最后调用 —— 这样按钮能放到 card 的最后一个元素（tagRow 或 imgGrid）里做水平对齐，
     //   不会因为"body 后面还有图片/标签"而错位。
     if (textForMd.trim()) {
-      const body = card.querySelector(".Motes-card-body");
+      // v2.4.8: 修正类名大小写 —— 创建处和 CSS 都是小写 motes-，
+      //   大写选择器永远匹配不到，长笔记折叠功能整体失效
+      const body = card.querySelector(".motes-card-body");
       if (body) this.applyCollapseIfNeeded(body, card);
     }
   }
@@ -3468,6 +3581,9 @@ export class MotesView extends ItemView implements HoverParent {
       box.addEventListener("click", (e) => {
         void (async () => {
         e.stopPropagation();
+        // v2.4.8: 点击后立即禁用 —— 下面的新内容是用渲染时捕获的旧 memo.content 拼的，
+        //   快速连点会互相覆盖丢数据。store emit → renderAll 会重建卡片恢复可点。
+        box.disabled = true;
         const lineNum = taskLineNums[i];
         const lines = memo.content.split("\n");
         const original = lines[lineNum];
@@ -3483,6 +3599,8 @@ export class MotesView extends ItemView implements HoverParent {
         try {
           await this.store.editMemo(memo, newContent);
         } catch (err) {
+          // v2.4.8: 失败时卡片不会重建，恢复可点让用户能重试
+          box.disabled = false;
           console.error("[Motes] 任务勾选失败:", err);
           new Notice(t("notice.checkFailed", { msg: (err as Error).message }));
         }
@@ -3710,8 +3828,9 @@ export class MotesView extends ItemView implements HoverParent {
         //   按钮浮在卡片中部偏左。改为：无 tagRow 时直接挂 card（不是 body 也不
         //   是 imgGrid），让按钮跟卡片同宽，再用 block 级 margin-left: auto 贴右。
         const placeBtn = () => {
+          // v2.4.8: 类名改为小写（创建处是 motes-card-tags，大写选择器匹配不到）
           const tagRow = card.querySelector(
-            ".Motes-card-tags"
+            ".motes-card-tags"
           );
           if (tagRow) {
             // 标签行：appendChild 让按钮成为标签的最后一个 flex 子元素
