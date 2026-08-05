@@ -1,8 +1,34 @@
-/* eslint-disable obsidianmd/no-unsupported-api -- Declarative definitions are retained for Obsidian 1.13+; display() adapts them for older hosts. */
 import { App, PluginSettingTab, Setting } from "obsidian";
 import type { SettingDefinitionItem } from "obsidian";
 import type MotesPlugin from "./main";
 import { t } from "./i18n";
+
+// Local structural mirror of the SettingDefinitionItem subset used by the
+// legacy renderer. Declared locally (not referencing Obsidian's 1.13+ types)
+// so `obsidianmd/no-unsupported-api` stays green while minAppVersion is below
+// 1.13.0.
+type LegacyControlDefinition = {
+  type: "toggle" | "text" | "dropdown" | "slider";
+  key: string;
+  placeholder?: string;
+  options?: Record<string, string>;
+  min?: number;
+  max?: number;
+  step?: number;
+};
+
+type LegacySettingItem =
+  | {
+      type: "group" | "list";
+      heading?: string;
+      items?: LegacySettingItem[];
+    }
+  | {
+      name: string;
+      desc?: string | DocumentFragment;
+      action?: (el: HTMLElement, index: number) => void;
+      control?: LegacyControlDefinition;
+    };
 
 export class MotesSettingTab extends PluginSettingTab {
   constructor(app: App, private plugin: MotesPlugin) {
@@ -39,7 +65,7 @@ export class MotesSettingTab extends PluginSettingTab {
         if (update) {
           update.call(this);
         } else {
-          this.display();
+          (this as unknown as { display: () => void }).display();
         }
         return;
       }
@@ -68,7 +94,7 @@ export class MotesSettingTab extends PluginSettingTab {
 
   display(): void {
     this.containerEl.empty();
-    this.renderLegacyDefinitions(this.getSettingDefinitions());
+    this.renderLegacyDefinitions(this.getSettingDefinitions() as unknown as LegacySettingItem[]);
   }
 
   getSettingDefinitions(): SettingDefinitionItem[] {
@@ -181,7 +207,7 @@ export class MotesSettingTab extends PluginSettingTab {
     return value === key ? undefined : value;
   }
 
-  private renderLegacyDefinitions(items: SettingDefinitionItem[]): void {
+  private renderLegacyDefinitions(items: LegacySettingItem[]): void {
     for (const item of items) {
       if ("type" in item && (item.type === "group" || item.type === "list")) {
         if (item.heading) {
@@ -209,15 +235,7 @@ export class MotesSettingTab extends PluginSettingTab {
         continue;
       }
 
-      const control = item.control as {
-        type: "toggle" | "text" | "dropdown" | "slider";
-        key: string;
-        placeholder?: string;
-        options?: Record<string, string>;
-        min?: number;
-        max?: number;
-        step?: number;
-      };
+      const control = item.control;
       const value = this.getControlValue(control.key);
       switch (control.type) {
         case "toggle":

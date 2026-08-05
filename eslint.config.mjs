@@ -22,9 +22,6 @@ export default defineConfig([
       "no-control-regex": "off",
       // Exhaustive switches intentionally interpolate a `never` value in errors.
       "@typescript-eslint/restrict-template-expressions": "off",
-      // execCommand is retained as a fallback because it preserves the textarea
-      // undo stack on older Electron builds.
-      "@typescript-eslint/no-deprecated": "off",
       // The destructive normalize command deliberately uses a native blocking
       // confirmation before touching every memo file.
       "no-alert": "off",

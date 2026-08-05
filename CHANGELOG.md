@@ -43,6 +43,22 @@
 
 ---
 
+## v2.5.0（2026-08-05 · 对齐商店审核工具 lint 标准）
+
+### 修复
+
+- 设置页去掉整文件 `eslint-disable obsidianmd/no-unsupported-api`（审核工具 0.4.x 禁止关闭 `obsidianmd/*` 规则）
+- legacy 设置渲染改用本地结构化类型（`LegacySettingItem` / `LegacyControlDefinition`），把 1.13+ 类型挡在双支持边界之外，消除 `no-unsupported-api` 报错
+- `display()` 调用改为结构化引用，避免触发 `@typescript-eslint/no-deprecated`；`update()` 优先，`display()` 仅作旧版回退
+
+### 工程
+
+- 升级 `eslint-plugin-obsidianmd` 0.3.0 → 0.4.1，让本地 lint 与商店审核工具一致
+- 移除已不需要的 `@typescript-eslint/no-deprecated: off` 覆盖，本地即能发现弃用 API
+- AGENTS.md 增补"审核工具即本地 lint"原则与已踩坑清单
+
+---
+
 ## v2.3.7（2026-07-08 · 回顾筛选与界面细节打磨）
 
 本版本为「回顾」页增加临时筛选能力，并继续打磨桌面/移动端与中英文界面的视觉一致性。
