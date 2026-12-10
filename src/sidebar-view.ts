@@ -145,7 +145,7 @@ export class MotesSidebarView extends ItemView {
         tagCount.set(t, (tagCount.get(t) ?? 0) + 1);
       }
       if (tagCount.size) {
-        const sectionHead = this.contentEl.createDiv({ cls: "motes-sidebar-section Motes-section-collapsible" });
+        const sectionHead = this.contentEl.createDiv({ cls: "motes-sidebar-section motes-section-collapsible" });
         sectionHead.createSpan({ cls: "motes-section-arrow", text: this.tagsExpanded ? "\u25BE" : "\u25B8" });
         sectionHead.createSpan({ text: ` ${t("sidebar.section.tags")} (${tagCount.size})` });
         sectionHead.addEventListener("click", () => {
@@ -214,7 +214,7 @@ export class MotesSidebarView extends ItemView {
         const key = fmtDate(day);
         const count = dayMap.get(key) ?? 0;
         const level = count === 0 ? 0 : count < 2 ? 1 : count < 4 ? 2 : count < 7 ? 3 : 4;
-        const cell = col.createDiv({ cls: `Motes-heatmap-cell level-${level}` });
+        const cell = col.createDiv({ cls: `motes-heatmap-cell level-${level}` });
         if (day > today) cell.addClass("future");
         if (count > 0) cell.setAttr("aria-label", `${key}: ${count} memos`);
         else cell.setAttr("aria-label", `${key}: 0`);
@@ -239,19 +239,19 @@ export class MotesSidebarView extends ItemView {
       ? t("list.dailyGoalExceed", { goal, done: todayCount, extra: todayCount - goal })
       : t("list.dailyGoalDone", { goal, done: todayCount });
 
-    const row = parent.createDiv({ cls: `Motes-daily-goal-row${isDone ? " is-done" : ""}` });
+    const row = parent.createDiv({ cls: `motes-daily-goal-row${isDone ? " is-done" : ""}` });
     const barWrap = row.createDiv({ cls: "motes-daily-goal", attr: { "aria-label": goalTooltip } });
     barWrap.addEventListener("click", () => { setFilter({ preset: "today", tag: null, date: null }); });
     const bar = barWrap.createDiv({ cls: "motes-daily-goal-bar" });
     bar.createDiv({ cls: "motes-daily-goal-fill" }).style.width = `${pct}%`;
 
     const actions = row.createDiv({ cls: "motes-daily-goal-actions" });
-    const targetBtn = actions.createEl("button", { cls: "motes-icon-btn Motes-daily-goal-target", attr: { "aria-label": goalTooltip } });
+    const targetBtn = actions.createEl("button", { cls: "motes-icon-btn motes-daily-goal-target", attr: { "aria-label": goalTooltip } });
     setIcon(targetBtn, "crosshair");
 
     const nextMode: "heatmap" | "calendar" | "buddy" = this.overviewMode === "heatmap" ? "calendar" : this.overviewMode === "calendar" ? "buddy" : "heatmap";
     const nextIcon = nextMode === "calendar" ? "calendar" : nextMode === "buddy" ? "paw-print" : "activity";
-    const switchBtn = actions.createEl("button", { cls: "motes-icon-btn Motes-daily-goal-switch", attr: { "aria-label": t(`toolbar.to${nextMode.charAt(0).toUpperCase() + nextMode.slice(1)}`) } });
+    const switchBtn = actions.createEl("button", { cls: "motes-icon-btn motes-daily-goal-switch", attr: { "aria-label": t(`toolbar.to${nextMode.charAt(0).toUpperCase() + nextMode.slice(1)}`) } });
     setIcon(switchBtn, nextIcon);
     switchBtn.addEventListener("click", () => {
       this.overviewMode = nextMode;
@@ -310,7 +310,7 @@ export class MotesSidebarView extends ItemView {
   private promptAsync(title: string, defaultValue: string): Promise<string | null> {
     return new Promise((resolve) => {
       const backdrop = activeDocument.body.createDiv({ cls: "motes-modal-backdrop" });
-      const box = backdrop.createDiv({ cls: "motes-modal Motes-confirm" });
+      const box = backdrop.createDiv({ cls: "motes-modal motes-confirm" });
       box.createDiv({ cls: "motes-modal-title", text: title });
       const input = box.createEl("input", { cls: "motes-buddy-egg-input", attr: { type: "text", maxlength: "20", value: defaultValue } });
       const btns = box.createDiv({ cls: "motes-modal-btns" });
@@ -350,7 +350,7 @@ export class MotesSidebarView extends ItemView {
       const map = children as Map<string, unknown>;
       const count = map.get("_count") as number | undefined;
       const active = filter.tag === key;
-      const el = parent.createDiv({ cls: "motes-nav-item Motes-tag-item" + (active ? " active" : "") });
+      const el = parent.createDiv({ cls: "motes-nav-item motes-tag-item" + (active ? " active" : "") });
       el.style.paddingLeft = `${12 + depth * 14}px`;
       const icon = el.createDiv({ cls: "motes-nav-icon" });
       setIcon(icon, "hash");

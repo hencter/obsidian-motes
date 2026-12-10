@@ -404,7 +404,7 @@ export class MotesView extends ItemView implements HoverParent {
 
     // 侧栏切换按钮：桌面端收起侧栏，移动端打开抽屉
     const toggleBtn = topBar.createEl("button", {
-      cls: "motes-icon-btn Motes-sidebar-toggle",
+      cls: "motes-icon-btn motes-sidebar-toggle",
       attr: {
         "aria-label": t("toolbar.toggleSidebar"),
         title: t("toolbar.toggleSidebar"),
@@ -512,7 +512,7 @@ export class MotesView extends ItemView implements HoverParent {
 
     // v2.2.0: 移动端 FAB 浮动入口按钮
     //   挂在 contentEl 末尾（不是 main），避免被 main 的 flex / overflow 影响。
-    //   可见性由 CSS 控制：仅 (hover: none) and (pointer: coarse) + .Motes-input-fab-mode
+    //   可见性由 CSS 控制：仅 (hover: none) and (pointer: coarse) + .motes-input-fab-mode
     //   时才显示。桌面端永远 display: none，零运行时成本。
     this.buildFab();
   }
@@ -521,7 +521,7 @@ export class MotesView extends ItemView implements HoverParent {
    *  整体策略：
    *    - FAB 按钮挂在 contentEl 末尾（position: fixed 全局定位）
    *    - 输入卡片右上角加 close-btn（仅 fab 模式 + 已展开时可见）
-   *    - 模式切换通过 root 上的 .Motes-input-fab-mode 类（CSS 控制可见性）
+   *    - 模式切换通过 root 上的 .motes-input-fab-mode 类（CSS 控制可见性）
    *    - 展开/收起通过 root 上的 .is-fab-expanded 类
    *  CSS 全部用 (hover: none) and (pointer: coarse) 媒体查询包裹，桌面零影响。
    */
@@ -540,7 +540,7 @@ export class MotesView extends ItemView implements HoverParent {
 
     // 输入卡片内的关闭按钮（fab 模式下才显示，CSS 控制可见性）
     const inputCard = this.inputEl?.closest(
-      ".Motes-input-card"
+      ".motes-input-card"
     );
     if (inputCard) {
       const closeBtn = inputCard.createEl("button", {
@@ -563,7 +563,7 @@ export class MotesView extends ItemView implements HoverParent {
     this.syncFabMode();
   }
 
-  /** v2.2.0: 根据 settings.mobileInputStyle 同步 root 上的 .Motes-input-fab-mode 类。
+  /** v2.2.0: 根据 settings.mobileInputStyle 同步 root 上的 .motes-input-fab-mode 类。
    *  CSS 媒体查询会在桌面端忽略所有 fab-mode 规则，所以这里不需要判断设备 —— 闭眼加就行。
    *  在 onOpen / renderAll / 设置变更后都调用一次，保证 class 跟 settings 一致。 */
   private syncFabMode(): void {
@@ -791,13 +791,13 @@ export class MotesView extends ItemView implements HoverParent {
 
     const submitWrap = inputToolbar.createDiv({ cls: "motes-submit-wrap" });
     const editDateTimeInput = submitWrap.createEl("input", {
-      cls: "motes-edit-datetime Motes-hidden",
+      cls: "motes-edit-datetime motes-hidden",
       type: "datetime-local",
       attr: { step: "60", title: t("input.editTimeTitle") },
     });
     this.editDateTimeEl = editDateTimeInput;
     const cancelBtn = submitWrap.createEl("button", {
-      cls: "motes-cancel-btn Motes-hidden",
+      cls: "motes-cancel-btn motes-hidden",
       text: t("input.cancel"),
     });
     cancelBtn.addEventListener("click", () => this.exitEditMode());
@@ -1026,7 +1026,7 @@ export class MotesView extends ItemView implements HoverParent {
    * 这样用户打到一半切去看笔记卡片（鼠标离开输入框）时，输入框不会意外塌下去把草稿挤走。
    */
   private syncInputCardContentState(): void {
-    const card = this.inputEl.closest(".Motes-input-card");
+    const card = this.inputEl.closest(".motes-input-card");
     if (!card) return;
     const hasContent = this.getEditorValue().trim().length > 0;
     card.toggleClass("has-content", hasContent);
@@ -1284,7 +1284,7 @@ export class MotesView extends ItemView implements HoverParent {
    */
   private showTablePicker(anchor: HTMLElement): void {
     // 若已有弹层则关闭
-    const existing = activeDocument.querySelector(".Motes-table-picker");
+    const existing = activeDocument.querySelector(".motes-table-picker");
     if (existing) {
       existing.remove();
       return;
@@ -1359,7 +1359,7 @@ export class MotesView extends ItemView implements HoverParent {
         let t = e.target as HTMLElement;
         // 允许点到格子里的 span
         if (!t.hasClass("motes-table-picker-cell")) {
-          t = t.closest(".Motes-table-picker-cell") as HTMLElement;
+          t = t.closest(".motes-table-picker-cell") as HTMLElement;
         }
         if (!t) return;
         const r = parseInt(t.dataset.row ?? "0", 10);
@@ -1781,7 +1781,7 @@ export class MotesView extends ItemView implements HoverParent {
     const key = e.key;
     // 收集所有卡片
     const cards = Array.from(
-      this.listEl.querySelectorAll<HTMLElement>(".Motes-card")
+      this.listEl.querySelectorAll<HTMLElement>(".motes-card")
     );
     if (cards.length === 0 && !["i", "/"].includes(key)) return;
 
@@ -1988,7 +1988,7 @@ export class MotesView extends ItemView implements HoverParent {
    */
   private updateEditBanner(): void {
     if (!this.editBannerEl) return;
-    const inputCard = this.inputEl.closest(".Motes-input-card");
+    const inputCard = this.inputEl.closest(".motes-input-card");
     let placeholder: string;
     if (this.editingMemo) {
       this.editBannerEl.removeClass("motes-hidden");
@@ -2209,7 +2209,7 @@ export class MotesView extends ItemView implements HoverParent {
 
       if (tagCount.size) {
         const sectionHead = this.sidebarEl.createDiv({
-          cls: "motes-sidebar-section Motes-section-collapsible",
+          cls: "motes-sidebar-section motes-section-collapsible",
         });
         sectionHead.createSpan({
           cls: "motes-section-arrow",
@@ -2373,7 +2373,7 @@ export class MotesView extends ItemView implements HoverParent {
   private promptAsync(title: string, defaultValue: string): Promise<string | null> {
     return new Promise((resolve) => {
       const backdrop = activeDocument.body.createDiv({ cls: "motes-modal-backdrop" });
-      const box = backdrop.createDiv({ cls: "motes-modal Motes-confirm" });
+      const box = backdrop.createDiv({ cls: "motes-modal motes-confirm" });
       box.createDiv({ cls: "motes-modal-title", text: title });
       const input = box.createEl("input", {
         cls: "motes-buddy-egg-input",
@@ -2485,7 +2485,7 @@ export class MotesView extends ItemView implements HoverParent {
 
     // 外层 row：进度条 + 右侧图标组
     const row = parent.createDiv({
-      cls: `Motes-daily-goal-row${isDone ? " is-done" : ""}`,
+      cls: `motes-daily-goal-row${isDone ? " is-done" : ""}`,
     });
 
     // 进度条（可点击跳今天视图）
@@ -2512,7 +2512,7 @@ export class MotesView extends ItemView implements HoverParent {
 
     // v1.4.2: 图标从 target（圆形甜甜圈）换成 crosshair（十字准星，辨识度更高且不像甜甜圈）
     const targetBtn = actions.createEl("button", {
-      cls: "motes-icon-btn Motes-daily-goal-target",
+      cls: "motes-icon-btn motes-daily-goal-target",
       attr: {
         "aria-label": goalTooltip,
       },
@@ -2542,7 +2542,7 @@ export class MotesView extends ItemView implements HoverParent {
         : "toolbar.toHeatmap";
 
     const switchBtn = actions.createEl("button", {
-      cls: "motes-icon-btn Motes-daily-goal-switch",
+      cls: "motes-icon-btn motes-daily-goal-switch",
       attr: {
         "aria-label": t(nextLabelKey),
       },
@@ -2580,7 +2580,7 @@ export class MotesView extends ItemView implements HoverParent {
         const level =
           count === 0 ? 0 : count < 2 ? 1 : count < 4 ? 2 : count < 7 ? 3 : 4;
         const cell = col.createDiv({
-          cls: `Motes-heatmap-cell level-${level}`,
+          cls: `motes-heatmap-cell level-${level}`,
         });
         if (day > today) cell.addClass("future");
         // v2.0.0: 热力图 hover 增强 —— 显示那天的首条笔记预览
@@ -2722,7 +2722,7 @@ export class MotesView extends ItemView implements HoverParent {
       const wrap = parent.createDiv({ cls: "motes-tag-node" });
       const el = wrap.createDiv({
         cls:
-          "motes-nav-item Motes-tag-item" +
+          "motes-nav-item motes-tag-item" +
           (this.filter.tag === c.full ? " active" : ""),
       });
       el.style.paddingLeft = `${12 + depth * 14}px`;
@@ -2855,7 +2855,7 @@ export class MotesView extends ItemView implements HoverParent {
       }
     );
 
-    const keywordWrap = bar.createDiv({ cls: "motes-review-control Motes-review-keyword" });
+    const keywordWrap = bar.createDiv({ cls: "motes-review-control motes-review-keyword" });
     const keywordBox = keywordWrap.createDiv({ cls: "motes-review-search-wrap" });
     const keywordIcon = keywordBox.createDiv({ cls: "motes-review-search-icon" });
     setIcon(keywordIcon, "search");
@@ -2876,7 +2876,7 @@ export class MotesView extends ItemView implements HoverParent {
       this.filter.randomSeed = Date.now();
       this.pageLimit = this.getInitialPageLimit();
       this.renderList();
-      const nextInput = this.listEl.querySelector<HTMLInputElement>(".Motes-review-input");
+      const nextInput = this.listEl.querySelector<HTMLInputElement>(".motes-review-input");
       nextInput?.focus();
       nextInput?.setSelectionRange(cursor, cursor);
     };
@@ -3124,10 +3124,10 @@ export class MotesView extends ItemView implements HoverParent {
         for (const m of pinnedMemos) this.renderMemoCard(cardContainer, m, true);
       } else {
         const pinGroup = cardContainer.createDiv({
-          cls: "motes-day-group Motes-pin-group",
+          cls: "motes-day-group motes-pin-group",
         });
         const pinHead = pinGroup.createDiv({
-          cls: "motes-day-head Motes-pin-head",
+          cls: "motes-day-head motes-pin-head",
         });
         const pinIcon = pinHead.createSpan({ cls: "motes-pin-head-icon" });
         setIcon(pinIcon, "pin");
@@ -3205,7 +3205,7 @@ export class MotesView extends ItemView implements HoverParent {
     // 移除旧的 load-more 提示和 empty
     const oldMore = this.listEl.querySelector(".motes-load-more");
     oldMore?.remove();
-    const oldEmpty = this.listEl.querySelector(".Motes-empty");
+    const oldEmpty = this.listEl.querySelector(".motes-empty");
     oldEmpty?.remove();
 
     // 取新切片；只考虑"非置顶"部分（置顶已经一次性渲染在顶上）
@@ -3243,7 +3243,7 @@ export class MotesView extends ItemView implements HoverParent {
     // 找到当前列表最后一个 day-group，取其日期（通过 data 属性反查不方便，
     // 我们靠"第一个新日期"是否等于最后一个已渲染 group 的日期）
     const allGroups = this.listEl.querySelectorAll<HTMLElement>(
-      ".Motes-day-group:not(.Motes-pin-group)"
+      ".motes-day-group:not(.motes-pin-group)"
     );
     const lastGroup =
       allGroups.length > 0 ? allGroups[allGroups.length - 1] : null;
@@ -3331,7 +3331,7 @@ export class MotesView extends ItemView implements HoverParent {
     card.addEventListener("dblclick", (e) => {
       // 避免双击图片/链接时误触
       const target = e.target as HTMLElement;
-      if (target.closest(".Motes-img-cell")) return;
+      if (target.closest(".motes-img-cell")) return;
       if (target.tagName === "A") return;
       this.enterEditMode(memo);
     });
@@ -3352,7 +3352,7 @@ export class MotesView extends ItemView implements HoverParent {
       card.addEventListener("pointerdown", (e) => {
         const t = e.target as HTMLElement;
         if (
-          t.closest(".Motes-img-cell") ||
+          t.closest(".motes-img-cell") ||
           t.closest("a") ||
           t.closest("button") ||
           t.closest('input[type="checkbox"]')
@@ -3400,7 +3400,7 @@ export class MotesView extends ItemView implements HoverParent {
     const actions = head.createDiv({ cls: "motes-card-actions" });
     // v1.1.19: 引用 —— hover 时次级可见（原来藏在 ⋯ 菜单里第 4 项，发现率太低）
     const quoteBtn = actions.createEl("button", {
-      cls: "motes-icon-btn Motes-card-quote",
+      cls: "motes-icon-btn motes-card-quote",
       attr: { "aria-label": t("toolbar.quote") },
     });
     setIcon(quoteBtn, "quote");
@@ -3805,7 +3805,7 @@ export class MotesView extends ItemView implements HoverParent {
 
         // 触发折叠
         body.addClass("is-collapsed");
-        body.style.setProperty("--Motes-collapse-max", `${thresholdPx}px`);
+        body.style.setProperty("--motes-collapse-max", `${thresholdPx}px`);
 
         // 创建按钮
         const btn = createEl("button", {
@@ -3834,11 +3834,11 @@ export class MotesView extends ItemView implements HoverParent {
           );
           if (tagRow) {
             // 标签行：appendChild 让按钮成为标签的最后一个 flex 子元素
-            // CSS .Motes-collapse-toggle { margin-left: auto } 推到行尾右对齐
+            // CSS .motes-collapse-toggle { margin-left: auto } 推到行尾右对齐
             tagRow.appendChild(btn);
           } else {
             // 无标签时，直接挂卡片末尾（imgGrid 之后），跟卡片同宽 → block 级右对齐
-            // CSS .Motes-card > .Motes-collapse-toggle 处理这种情况
+            // CSS .motes-card > .motes-collapse-toggle 处理这种情况
             card.appendChild(btn);
           }
         };
@@ -3968,7 +3968,7 @@ export class MotesView extends ItemView implements HoverParent {
       const backdrop = activeDocument.body.createDiv({
         cls: "motes-modal-backdrop",
       });
-      const box = backdrop.createDiv({ cls: "motes-modal Motes-confirm" });
+      const box = backdrop.createDiv({ cls: "motes-modal motes-confirm" });
       box.createDiv({ cls: "motes-modal-title", text: message });
       const btns = box.createDiv({ cls: "motes-modal-btns" });
       const cancel = btns.createEl("button", { text: t("input.cancel") });

@@ -163,5 +163,5 @@ export function detectMood(text: string): Mood {
 
 /** 给 mood 提供 CSS class 名字（view.ts 用这个挂到卡片上） */
 export function moodClass(mood: Mood): string {
-  return `Motes-mood-${mood}`;
+  return `motes-mood-${mood}`;
 }

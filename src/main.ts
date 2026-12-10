@@ -287,7 +287,7 @@ export default class MotesPlugin extends Plugin {
       const backdrop = activeDocument.body.createDiv({
         cls: "motes-modal-backdrop",
       });
-      const box = backdrop.createDiv({ cls: "motes-modal Motes-confirm" });
+      const box = backdrop.createDiv({ cls: "motes-modal motes-confirm" });
       box.createDiv({ cls: "motes-modal-title", text: message });
       const btns = box.createDiv({ cls: "motes-modal-btns" });
       const cancel = btns.createEl("button", { text: t("input.cancel") });
